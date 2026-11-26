@@ -59,6 +59,7 @@ bronze/gridmet/variable={var}/year={year}/{var}_{year}_west.nc
 bronze/mtbs/snapshot={YYYY-MM-DD}/mtbs_perimeters_west.parquet
 bronze/mtbs/snapshot={YYYY-MM-DD}/_mtbs_perims_DD_metadata.xml
 bronze/landfire/group={group}/tile={tile}/{lfps file}.tif
+bronze/landfire/attributes/{layer}.csv          (LANDFIRE attribute table, as published)
 bronze/integrated/gridmet/{var}.zarr/
 bronze/integrated/mtbs/mtbs_perimeters_west.parquet
 bronze/integrated/landfire/{layer}.tif          (Cloud-Optimized GeoTIFF)
@@ -210,7 +211,13 @@ python -m cleaning.build_regions fires                                   # silve
 python -m cleaning.build_regions training --scheme state --regions california colorado
 python -m cleaning.build_regions training --scheme gacc --years 2010-2025
 python -m cleaning.build_regions training --regions colorado --out-dir out/   # local only
+python -m cleaning.build_regions training --scheme state --overwrite             # rebuild whole table
 ```
+
+`training_*` tables carry `frg` (fire regime group label, string) and `fri` (fire return
+interval, years), both decoded from the LANDFIRE attribute tables. `--overwrite`
+replaces the whole table; without it only the regions you build are replaced. Use it
+once when a column type changes (the frg/fri fix turned `frg` from an int into a string).
 
 ```python
 train = read_silver("training_state")
@@ -271,11 +278,30 @@ Bronze stores the source's packed `uint16` values with `scale_factor` and
 | Group | Layers | Meaning |
 |---|---|---|
 | `topo` | `LF2020_Elev`, `LF2020_SlpD`, `LF2020_Asp` | elevation (m), slope (degrees), aspect (degrees) |
-| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | fire regime group, mean fire return interval (years), biophysical setting |
+| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | fire regime group, fire return interval, biophysical setting (all three rasters hold BpS map-unit codes, see below) |
 | `fuels_LF{2016,2022,2024}` | `FBFM40`, `EVT`, `EVC`, `EVH`, `CC` | Scott & Burgan 40 fuel model, existing vegetation type / cover / height, canopy cover |
 
 `FBFM40`, `EVT`, `EVC`, `EVH`, `FRG` and `BPS` are categorical codes. Look up their
 meanings in the LANDFIRE attribute tables before treating them as numbers.
+
+**The LF2016 fire regime rasters are BpS codes.** In LF2016 Remap, LANDFIRE nests
+FRG and FRI inside Biophysical Settings: the `LF2016_FRG` and `LF2016_FRI` pixels are
+BpS map-unit codes (`VALUE`), identical in both rasters. The real values are columns of
+LANDFIRE's attribute tables, which the ingest job stores raw in
+`bronze/landfire/attributes/`:
+
+```python
+from lakehouse import open_landfire, read_landfire_attributes
+from cleaning.build_regions import decode_fire_regime
+
+codes = open_landfire("LF2016_FRG", bbox=CALIFORNIA).values.ravel()
+frg = decode_fire_regime(codes, read_landfire_attributes("LF2016_FRG"), "FRG_NEW")     # "I-A" ... "V-B"
+fri = decode_fire_regime(codes, read_landfire_attributes("LF2016_FRI"), "FRI_ALLFIR")  # years
+```
+
+`FRG_NEW` is the fire regime group (I-V, subclasses A-C), `FRI_ALLFIR` the all-fire mean
+return interval in years. `-9999` / `-1111` are fill codes; 11, 12, 31 are water, ice and
+barren (`decode_fire_regime` returns them as "nonburnable" for FRG, NaN for FRI).
 LANDFIRE has no fuels before 2016, so earlier years use LF2016 as an
 approximation. Say so in the report.
 

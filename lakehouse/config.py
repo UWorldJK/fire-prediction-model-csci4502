@@ -32,6 +32,15 @@ LANDFIRE_GROUPS: dict[str, list[str]] = {
 LANDFIRE_RESOLUTION_M = 90
 LANDFIRE_TILE_DEG = 5.0
 
+# LF2016 Remap nests the fire regime products inside Biophysical Settings: the FRG and
+# FRI rasters hold BpS map-unit codes (raster VALUE), not regime groups or years. The
+# actual values are columns of these attribute tables (FRG_NEW; FRI_ALLFIR in years),
+# joined on VALUE. Ingest stores them raw next to the tiles; cleaning does the join.
+LANDFIRE_ATTRIBUTE_TABLES: dict[str, str] = {
+    "LF2016_FRG": "https://landfire.gov/sites/default/files/CSV/LF2016/LF2016_FRG.csv",
+    "LF2016_FRI": "https://landfire.gov/sites/default/files/CSV/LF2016/LF16_FRI.csv",
+}
+
 # --- AWS resources (created by infra/lakehouse.yaml) ---
 REGION = "us-east-1"
 DATABASE = "fire_lakehouse"
@@ -120,6 +129,10 @@ def mtbs_key(snapshot: str, filename: str) -> str:
 
 def landfire_key(group: str, tile_id: str, filename: str) -> str:
     return f"bronze/landfire/group={group}/tile={tile_id}/{filename}"
+
+
+def landfire_attributes_key(layer: str) -> str:
+    return f"bronze/landfire/attributes/{layer}.csv"
 
 
 def manifest_key(source: str, run_id: str) -> str:

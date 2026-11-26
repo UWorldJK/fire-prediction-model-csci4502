@@ -8,6 +8,7 @@ from shapely.geometry import Point, box
 from cleaning.build_regions import (
     build_region_training,
     clean_mtbs,
+    decode_fire_regime,
     extract_gridmet_features,
     extract_landfire_features,
     landfire_version_for,
@@ -199,13 +200,37 @@ def _fake_landfire(layer, bbox):
     return da.rio.write_crs("EPSG:5070")
 
 
+def _fake_attributes(layer):
+    # Shaped like LANDFIRE's LF2016_FRG.csv / LF16_FRI.csv: VALUE is the BpS map-unit code in the raster.
+    if layer == "LF2016_FRG":
+        return pd.DataFrame({"VALUE": [-9999, -1111, 11, 1, 2],
+                             "FRG_NEW": ["-9999", "-1111", "11", "III-A", "-9999"]})
+    return pd.DataFrame({"VALUE": [-9999, -1111, 11, 1, 2], "FRI_ALLFIR": [-9999, -1111, -9999, 35, -9999]})
+
+
+def test_decode_fire_regime_frg_labels():
+    codes = np.array([1.0, 11.0, -1111.0, np.nan, 2.0, 999.0])  # 2: BpS with no regime, 999: unknown code
+    got = decode_fire_regime(codes, _fake_attributes("LF2016_FRG"), "FRG_NEW")
+    assert str(got.dtype) == "string"
+    assert got.tolist()[:2] == ["III-A", "nonburnable"]
+    assert got.isna().tolist() == [False, False, True, True, True, True]
+
+
+def test_decode_fire_regime_fri_years():
+    codes = np.array([1.0, 11.0, -1111.0, np.nan, 2.0, 999.0])
+    got = decode_fire_regime(codes, _fake_attributes("LF2016_FRI"), "FRI_ALLFIR")
+    assert got.iloc[0] == 35.0 and got.iloc[1:].isna().all()
+
+
 def test_extract_landfire_features():
     samples = pd.DataFrame({"lat": [39.0, 39.0], "lon": [-105.0, -105.0],
                             "date": pd.to_datetime(["2018-07-01", "2021-07-01"])})
-    f = extract_landfire_features(samples, None, opener=_fake_landfire)
+    f = extract_landfire_features(samples, None, opener=_fake_landfire, attributes=_fake_attributes)
     assert f["aspect_sin"].iloc[0] == pytest.approx(1.0)
     assert f["fbfm40"].tolist() == [102, 165]  # LF2016 for 2018, LF2022 for 2021
-    assert str(f["frg"].dtype) == "Int32"
+    # the fake rasters hold BpS code 1 for both FRG and FRI; decoded through the attribute tables
+    assert f["frg"].tolist() == ["III-A", "III-A"]
+    assert f["fri"].tolist() == [35.0, 35.0]
 
 
 def test_build_region_training_end_to_end(wx, states):
@@ -219,12 +244,14 @@ def test_build_region_training_end_to_end(wx, states):
 
     df = build_region_training("colorado", fires, "state", years=[2020], n_neg=3, states=states,
                                gridmet_vars=("erc", "tmmx", "pr"),
-                               open_gridmet=fake_open_gridmet, landfire_opener=_fake_landfire)
+                               open_gridmet=fake_open_gridmet, landfire_opener=_fake_landfire,
+                               landfire_attributes=_fake_attributes)
     assert calls["years"] == [2019, 2020]
     assert df["label"].sum() == 2 and (df["label"] == 0).sum() == 6
     assert set(df["region"]) == {"colorado"} and set(df["state"]) == {"CO"}
     assert {"erc_mean7d", "pr_sum7d", "elev", "fbfm40", "month_sin"} <= set(df.columns)
     assert df["erc_mean7d"].notna().all()
+    assert set(df["frg"]) == {"III-A"} and set(df["fri"]) == {35.0}
 
 
 def test_build_region_training_empty_region(wx, states):
@@ -267,3 +294,17 @@ def test_cli_out_dir_rerun_replaces_region(mocker, tmp_path, wx, states):
     assert len(pd.read_parquet(tmp_path / "mtbs_fires_regions")) == 4
     fires = gpd.read_parquet(tmp_path / "mtbs_fires_regions")
     assert fires.geometry.notna().all() and set(fires["state"]) == {"CO", "CA", "AZ"}
+
+def test_cli_overwrite_replaces_whole_training_table(mocker, tmp_path, wx, states):
+    from cleaning import build_regions as br
+
+    mocker.patch.object(regions, "read_states", return_value=states)
+    mocker.patch("lakehouse.read_mtbs", return_value=_fires())
+    mocker.patch("lakehouse.open_gridmet",
+                 side_effect=lambda v, years, bbox: wx[[x for x in v if x in wx]])
+    base = ["training", "--no-landfire", "--out-dir", str(tmp_path)]
+    assert br.main(base + ["--regions", "colorado"]) == 0
+    assert br.main(base + ["--regions", "california"]) == 0
+    assert set(pd.read_parquet(tmp_path / "training_state")["region"]) == {"colorado", "california"}
+    assert br.main(base + ["--regions", "california", "--overwrite"]) == 0
+    assert set(pd.read_parquet(tmp_path / "training_state")["region"]) == {"california"}

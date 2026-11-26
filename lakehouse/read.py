@@ -193,6 +193,23 @@ def open_landfire(layer: str, bbox=None) -> xr.DataArray:
 
 
 @_auth_errors
+def read_landfire_attributes(layer: str) -> pd.DataFrame:
+    """LANDFIRE's attribute table for a coded layer, exactly as published (raw bronze).
+
+    The LF2016 FRG and FRI rasters hold BpS map-unit codes. Join raster values on
+    VALUE: FRG_NEW is the fire regime group, FRI_ALLFIR the all-fire return interval
+    in years. -9999 / -1111 are LANDFIRE fill codes.
+    """
+    if layer not in config.LANDFIRE_ATTRIBUTE_TABLES:
+        raise ValueError(f"No attribute table for {layer!r}. Available: {', '.join(config.LANDFIRE_ATTRIBUTE_TABLES)}")
+    have = lambda: [k.rsplit("/", 1)[1].removesuffix(".csv")  # noqa: E731
+                    for k in s3.list_keys("bronze/landfire/attributes/") if k.endswith(".csv")]
+    path = _fetch(config.landfire_attributes_key(layer), f"LANDFIRE {layer} attribute table", have, revalidate=True)
+    # keep_default_na=False: the code columns are labels ("I-A", "-9999"), never guessed NaN
+    return pd.read_csv(path, dtype={"FRG_NEW": "string"}, keep_default_na=False)
+
+
+@_auth_errors
 def open_landfire_series(acronym: str, bbox=None) -> xr.DataArray:
     """A fuels/vegetation layer (e.g. "FBFM40", "CC") stacked over LF2016, LF2022, LF2024."""
     layers = [f"LF{v}_{acronym}" for v in LANDFIRE_SERIES_VERSIONS]

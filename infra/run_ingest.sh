@@ -13,7 +13,7 @@ EXTRA=()
 if [[ ${3:-} == "--medium" ]]; then EXTRA=(--compute-type-override BUILD_GENERAL1_MEDIUM); fi
 
 BUILD_ID=$(aws codebuild start-build --project-name fire-lakehouse-ingest --region "$REGION" --profile "$PROFILE" \
-  --environment-variables-override "name=INGEST_TARGET,value=$TARGET,type=PLAINTEXT" "${EXTRA[@]}" \
+  --environment-variables-override "name=INGEST_TARGET,value=$TARGET,type=PLAINTEXT" ${EXTRA[@]+"${EXTRA[@]}"} \
   --query build.id --output text)
 echo "started $BUILD_ID (target=$TARGET)"
 echo "status: aws codebuild batch-get-builds --ids $BUILD_ID --query 'builds[0].buildStatus' --profile $PROFILE --region $REGION"

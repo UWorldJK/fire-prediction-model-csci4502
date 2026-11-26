@@ -8,6 +8,8 @@
     python -m cleaning.build_regions training --scheme gacc            # every GACC region
     # write local Parquet instead of silver (no AWS writes)
     python -m cleaning.build_regions training --regions colorado --out-dir out/
+    # rebuild the whole table from scratch (e.g. after a column type change)
+    python -m cleaning.build_regions training --scheme state --overwrite
 
 Outputs (silver):
     silver/mtbs_fires_regions/                 one row per cleaned fire, partitioned by state
@@ -35,11 +37,15 @@ from lakehouse import regions
 log = logging.getLogger(__name__)
 
 DEFAULT_GRIDMET_VARS = ("tmmx", "rmin", "vs", "vpd", "erc", "bi", "fm100", "fm1000", "pr")
-# Static layers; categorical ones (FRG) stay integer codes, aspect becomes sin/cos.
+# Static layers; aspect becomes sin/cos, fire regime layers are decoded (see REGIME_COLUMNS).
 DEFAULT_LANDFIRE_STATIC = ("LF2020_Elev", "LF2020_SlpD", "LF2020_Asp", "LF2016_FRG", "LF2016_FRI")
 # Time-varying fuels: each sample uses the LANDFIRE version closest to its year.
 DEFAULT_LANDFIRE_FUELS = ("FBFM40", "CC")
-CATEGORICAL_LANDFIRE = {"frg", "bps", "fbfm40", "evt"}  # integer codes, not quantities
+CATEGORICAL_LANDFIRE = {"bps", "fbfm40", "evt"}  # integer codes, not quantities
+# LF2016 FRG/FRI rasters hold BpS map-unit codes, not regimes or years. Each is decoded
+# through its LANDFIRE attribute table: layer -> table column holding the real value.
+REGIME_COLUMNS = {"LF2016_FRG": "FRG_NEW", "LF2016_FRI": "FRI_ALLFIR"}
+NONBURNABLE_CODES = {"11", "12", "31"}  # open water, perennial ice/snow, barren
 KELVIN_VARS = {"tmmx", "tmmn"}
 SUM_VARS = {"pr"}
 
@@ -193,17 +199,40 @@ def _sample_raster(da: xr.DataArray, lon: np.ndarray, lat: np.ndarray) -> np.nda
     return vals
 
 
+def decode_fire_regime(codes: np.ndarray, table: pd.DataFrame, column: str) -> pd.Series:
+    """Map BpS map-unit codes sampled from an LF2016 FRG/FRI raster to real values.
+
+    column "FRG_NEW": fire regime group label ("I-A" ... "V-B"), "nonburnable" for
+    water/ice/barren, <NA> for fill codes, BpS units without a regime, unknown codes.
+    column "FRI_ALLFIR": all-fire mean return interval in years, NaN where not defined.
+    """
+    values = table.set_index(table["VALUE"].astype("float64"))[column]
+    mapped = pd.Series(np.asarray(codes, dtype="float64")).map(values)
+    if column == "FRG_NEW":
+        label = mapped.astype("string")
+        label = label.mask(label.isin(NONBURNABLE_CODES), "nonburnable")
+        return label.mask(label.str.startswith("-", na=False))  # -9999 / -1111 fill
+    years = pd.to_numeric(mapped, errors="coerce").astype("float64")
+    return years.where(years > 0)
+
+
 def extract_landfire_features(samples: pd.DataFrame, bbox, static=DEFAULT_LANDFIRE_STATIC,
-                              fuels=DEFAULT_LANDFIRE_FUELS, opener=None) -> pd.DataFrame:
-    """Nearest-pixel LANDFIRE values at each sample. `opener(layer, bbox)` defaults to open_landfire."""
+                              fuels=DEFAULT_LANDFIRE_FUELS, opener=None, attributes=None) -> pd.DataFrame:
+    """Nearest-pixel LANDFIRE values at each sample. `opener(layer, bbox)` defaults to
+    open_landfire, `attributes(layer)` (attribute tables for coded layers) to
+    read_landfire_attributes."""
     if opener is None:
         from lakehouse import open_landfire as opener
+    if attributes is None:
+        from lakehouse import read_landfire_attributes as attributes
     out = pd.DataFrame(index=samples.index)
     lon, lat = samples["lon"].values, samples["lat"].values
     for layer in static:
         vals = _sample_raster(opener(layer, bbox), lon, lat)
         name = layer.split("_", 1)[1].lower()
-        if layer.endswith("_Asp"):
+        if layer in REGIME_COLUMNS:
+            out[name] = decode_fire_regime(vals, attributes(layer), REGIME_COLUMNS[layer]).values
+        elif layer.endswith("_Asp"):
             rad = np.deg2rad(vals)
             out["aspect_sin"], out["aspect_cos"] = np.sin(rad), np.cos(rad)
         else:
@@ -226,7 +255,7 @@ def build_region_training(region: str, fires: gpd.GeoDataFrame, scheme: str | Ma
                           years: Sequence[int] | None = None, n_neg: int = 3, window_days: int = 7,
                           gridmet_vars=DEFAULT_GRIDMET_VARS, landfire: bool = True,
                           states: gpd.GeoDataFrame | None = None, open_gridmet=None, landfire_opener=None,
-                          seed: int = 42) -> pd.DataFrame:
+                          landfire_attributes=None, seed: int = 42) -> pd.DataFrame:
     """Fire (label 1) and sampled non-fire (label 0) cell-days for one region, with features.
 
     `fires` is the output of clean_mtbs(). Readers are injectable for testing.
@@ -268,7 +297,8 @@ def build_region_training(region: str, fires: gpd.GeoDataFrame, scheme: str | Ma
 
     feats = [extract_gridmet_features(wx, samples, window_days)]
     if landfire:
-        feats.append(extract_landfire_features(samples, bbox, opener=landfire_opener))
+        feats.append(extract_landfire_features(samples, bbox, opener=landfire_opener,
+                                               attributes=landfire_attributes))
     df = pd.concat([samples, *feats], axis=1)
     df["region"] = region
     df["year"] = df["date"].dt.year.astype("int32")
@@ -305,6 +335,9 @@ def main(argv=None) -> int:
     p.add_argument("--include-prescribed", action="store_true", help="keep prescribed fires / WFU")
     p.add_argument("--no-landfire", action="store_true")
     p.add_argument("--out-dir", help="write local Parquet here instead of silver")
+    p.add_argument("--overwrite", action="store_true",
+                   help="replace the whole training table (default: replace only the regions written). "
+                        "Needed when column types change, e.g. after the frg/fri decoding fix")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -346,6 +379,7 @@ def main(argv=None) -> int:
     if unknown:
         p.error(f"unknown region(s) {sorted(unknown)} for scheme {args.scheme}: "
                 f"choose from {', '.join(regions.region_names(args.scheme))}")
+    mode = "overwrite" if args.overwrite else "overwrite_partitions"
     for region in wanted:
         df = build_region_training(region, fires, args.scheme, _parse_years(args.years), args.neg, args.window,
                                    landfire=not args.no_landfire, states=states)
@@ -353,7 +387,8 @@ def main(argv=None) -> int:
             continue
         if not args.out_dir:
             df["event_id"] = df["event_id"].astype("string")
-        save(df, f"training_{args.scheme}", ["region"], mode="overwrite_partitions")
+        save(df, f"training_{args.scheme}", ["region"], mode=mode)
+        mode = "overwrite_partitions"  # --overwrite clears the table once, then adds each region
     return 0
 
 

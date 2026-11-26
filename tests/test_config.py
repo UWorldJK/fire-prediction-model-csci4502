@@ -43,6 +43,14 @@ def test_key_builders():
     assert config.integrated_gridmet_key("erc") == "bronze/integrated/gridmet/erc.zarr"
     assert config.INTEGRATED_MTBS_KEY == "bronze/integrated/mtbs/mtbs_perimeters_west.parquet"
     assert config.integrated_landfire_key("LF2022_FBFM40") == "bronze/integrated/landfire/LF2022_FBFM40.tif"
+    assert config.landfire_attributes_key("LF2016_FRG") == "bronze/landfire/attributes/LF2016_FRG.csv"
+
+
+def test_regime_layers_have_attribute_tables():
+    # LF2016 FRG and FRI rasters hold BpS map-unit codes; the values live in these CSVs.
+    tables = config.LANDFIRE_ATTRIBUTE_TABLES
+    assert set(tables) == {"LF2016_FRG", "LF2016_FRI"}
+    assert all(url.startswith("https://landfire.gov/") and url.endswith(".csv") for url in tables.values())
 
 
 def test_layer_location():
