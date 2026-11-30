@@ -1,3 +1,4 @@
+# CREDIT TO AWS AI FOR HELPIN CREATE THIS SCRIPT
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Western US fire lakehouse (CSCI4502). Serverless: S3 (bronze raw + integrated,
