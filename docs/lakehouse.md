@@ -59,7 +59,6 @@ bronze/gridmet/variable={var}/year={year}/{var}_{year}_west.nc
 bronze/mtbs/snapshot={YYYY-MM-DD}/mtbs_perimeters_west.parquet
 bronze/mtbs/snapshot={YYYY-MM-DD}/_mtbs_perims_DD_metadata.xml
 bronze/landfire/group={group}/tile={tile}/{lfps file}.tif
-bronze/landfire/attributes/{layer}.csv          (LANDFIRE attribute table, as published)
 bronze/integrated/gridmet/{var}.zarr/
 bronze/integrated/mtbs/mtbs_perimeters_west.parquet
 bronze/integrated/landfire/{layer}.tif          (Cloud-Optimized GeoTIFF)
@@ -178,55 +177,6 @@ Rules:
 - Never write to `bronze/`. Bronze is rebuilt only by the ingest job, and silver
   must always be reproducible from it.
 
-## 5b. Regions (per-region training data)
-
-State lines come from Natural Earth through cartopy (already in `requirements.txt`; the
-first call downloads a few MB and caches it). Fires don't need them at all: the MTBS
-`event_id` starts with the state code. `lakehouse.regions` groups states into regions:
-
-| Scheme | Regions |
-|---|---|
-| `state` | one per state: `california`, `colorado`, `arizona`, ... |
-| `gacc` | NIFC coordination areas on state lines: `northwest` (WA, OR), `california`, `great_basin` (NV, UT, ID), `northern_rockies` (MT), `rocky_mountain` (CO, WY), `southwest` (AZ, NM) |
-| `macro` | `pacific_coast`, `intermountain`, `rockies`, `southwest` |
-| a dict | your own, e.g. `{"CA": "coast", "OR": "coast", "CO": "rockies"}` |
-
-Plains/Texas slivers inside the bbox (TX, OK, KS, NE, SD, ND) fold into the nearest region.
-
-```python
-from lakehouse import open_gridmet, read_silver
-from lakehouse.regions import read_states, region_bbox, subset_region, region_mask
-
-co_box = region_bbox("colorado")                       # pass to any reader
-wx = open_gridmet(["erc", "vpd"], years=[2020], bbox=co_box)
-co_wx = subset_region(wx, "colorado")                  # NaN outside the state line
-```
-
-Build the silver tables (fires are cleaned once; training rows are 1 = fire,
-0 = random unburned cell-day in the same region, dates drawn from that region's fires,
-weather from the 7 days *before* the date):
-
-```bash
-python -m cleaning.build_regions fires                                   # silver_mtbs_fires_regions
-python -m cleaning.build_regions training --scheme state --regions california colorado
-python -m cleaning.build_regions training --scheme gacc --years 2010-2025
-python -m cleaning.build_regions training --regions colorado --out-dir out/   # local only
-python -m cleaning.build_regions training --scheme state --overwrite             # rebuild whole table
-```
-
-`training_*` tables carry `frg` (fire regime group label, string) and `fri` (fire return
-interval, years), both decoded from the LANDFIRE attribute tables. `--overwrite`
-replaces the whole table; without it only the regions you build are replaced. Use it
-once when a column type changes (the frg/fri fix turned `frg` from an int into a string).
-
-```python
-train = read_silver("training_state")
-co = train[train.region == "colorado"]
-```
-
-Split train/test **by year** (or spatial blocks), not randomly: neighbouring cell-days
-share weather, so a random split overstates accuracy.
-
 ## 6. Changing study years
 
 The years are CloudFormation parameters (`StudyStartYear`, `StudyEndYear`). The
@@ -278,30 +228,11 @@ Bronze stores the source's packed `uint16` values with `scale_factor` and
 | Group | Layers | Meaning |
 |---|---|---|
 | `topo` | `LF2020_Elev`, `LF2020_SlpD`, `LF2020_Asp` | elevation (m), slope (degrees), aspect (degrees) |
-| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | fire regime group, fire return interval, biophysical setting (all three rasters hold BpS map-unit codes, see below) |
+| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | fire regime group, mean fire return interval (years), biophysical setting |
 | `fuels_LF{2016,2022,2024}` | `FBFM40`, `EVT`, `EVC`, `EVH`, `CC` | Scott & Burgan 40 fuel model, existing vegetation type / cover / height, canopy cover |
 
 `FBFM40`, `EVT`, `EVC`, `EVH`, `FRG` and `BPS` are categorical codes. Look up their
 meanings in the LANDFIRE attribute tables before treating them as numbers.
-
-**The LF2016 fire regime rasters are BpS codes.** In LF2016 Remap, LANDFIRE nests
-FRG and FRI inside Biophysical Settings: the `LF2016_FRG` and `LF2016_FRI` pixels are
-BpS map-unit codes (`VALUE`), identical in both rasters. The real values are columns of
-LANDFIRE's attribute tables, which the ingest job stores raw in
-`bronze/landfire/attributes/`:
-
-```python
-from lakehouse import open_landfire, read_landfire_attributes
-from cleaning.build_regions import decode_fire_regime
-
-codes = open_landfire("LF2016_FRG", bbox=CALIFORNIA).values.ravel()
-frg = decode_fire_regime(codes, read_landfire_attributes("LF2016_FRG"), "FRG_NEW")     # "I-A" ... "V-B"
-fri = decode_fire_regime(codes, read_landfire_attributes("LF2016_FRI"), "FRI_ALLFIR")  # years
-```
-
-`FRG_NEW` is the fire regime group (I-V, subclasses A-C), `FRI_ALLFIR` the all-fire mean
-return interval in years. `-9999` / `-1111` are fill codes; 11, 12, 31 are water, ice and
-barren (`decode_fire_regime` returns them as "nonburnable" for FRG, NaN for FRI).
 LANDFIRE has no fuels before 2016, so earlier years use LF2016 as an
 approximation. Say so in the report.
 

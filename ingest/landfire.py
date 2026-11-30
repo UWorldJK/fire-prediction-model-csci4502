@@ -4,10 +4,6 @@ whose band order is the group's layer order).
 
 Each (group, tile) is one LFPS job. Finished tiles are skipped, so a failed or
 timed-out run is resumed by running it again.
-
-Layers whose raster values are codes into a LANDFIRE attribute table (the LF2016 fire
-regime layers, see config.LANDFIRE_ATTRIBUTE_TABLES) also get that CSV, uploaded
-unchanged to bronze/landfire/attributes/{layer}.csv.
 """
 from __future__ import annotations
 
@@ -110,33 +106,5 @@ def ingest_landfire(groups=None, tile_deg=None, resolution_m=None, force: bool =
             except Exception as err:
                 log.warning("landfire %s %s failed: %s", group, tile_id, err)
                 result.failed.append((prefix, f"{type(err).__name__}: {err}"))
-        for layer in layers:
-            if layer in config.LANDFIRE_ATTRIBUTE_TABLES:
-                _ingest_attribute_table(layer, result, sha, force)
-        write_manifest(result.records, "landfire", run_id)
     write_manifest(result.records, "landfire", run_id)
     return result
-
-
-def _ingest_attribute_table(layer: str, result: IngestResult, sha: str, force: bool) -> None:
-    """Upload LANDFIRE's attribute CSV for `layer` unchanged (it maps raster codes to values)."""
-    key = config.landfire_attributes_key(layer)
-    if not force and s3.object_exists(key):
-        result.skipped.append(key)
-        return
-    url = config.LANDFIRE_ATTRIBUTE_TABLES[layer]
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = stream_download(url, Path(tmp) / f"{layer}.csv", timeout=120)
-            s3.upload_file(path, key, content_type="text/csv")
-            result.records.append(
-                ManifestRecord(
-                    source="landfire", s3_key=key, source_url=url, sha256=s3.sha256_file(path),
-                    bytes=path.stat().st_size, downloaded_at=utc_now(), bbox=list(config.WEST_BBOX),
-                    params=json.dumps({"layer": layer, "kind": "attribute_table"}), git_sha=sha,
-                )
-            )
-        log.info("landfire %s attribute table uploaded", layer)
-    except Exception as err:
-        log.warning("landfire %s attribute table failed: %s", layer, err)
-        result.failed.append((key, f"{type(err).__name__}: {err}"))

@@ -179,7 +179,6 @@ s3://fire-lakehouse-<account-id>/
     mtbs/snapshot={YYYY-MM-DD}/mtbs_perimeters_west.parquet
     mtbs/snapshot={YYYY-MM-DD}/_mtbs_perims_DD_metadata.xml
     landfire/group={group}/tile={tile}/{lfps file}.tif
-    landfire/attributes/{layer}.csv
     integrated/gridmet/{var}.zarr/
     integrated/mtbs/mtbs_perimeters_west.parquet
     integrated/landfire/{layer}.tif
@@ -302,7 +301,7 @@ repo.
 | Group | Layers | Why it matters for proneness |
 |---|---|---|
 | `topo` | `LF2020_Elev`, `LF2020_SlpD`, `LF2020_Asp` | fire runs faster upslope; south-facing slopes dry out |
-| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | historical fire frequency/severity, the strongest prior for proneness (rasters hold BpS codes; decode via attribute tables) |
+| `regime` | `LF2016_FRG`, `LF2016_FRI`, `LF2016_BPS` | historical fire frequency/severity, the strongest prior for proneness |
 | `fuels_LF2016/2022/2024` | `FBFM40`, `EVT`, `EVC`, `EVH`, `CC` | what burns, and how much: fuel model, vegetation type/cover/height, canopy cover |
 
 Fuels come in three versions (2016, 2022, 2024) because vegetation changes after
@@ -326,16 +325,6 @@ row 0 at the south. Each (group, tile) is one job, so 5 x 20 = 100 jobs.
 3. Poll every 15 s for up to 1 h. A job that fails or times out is recorded as a
    failure and the loop moves to the next tile.
 4. Download the zip, upload the GeoTIFF(s) to the tile folder, and write a manifest line.
-
-**Attribute tables:** LF2016 Remap nests the fire regime products in Biophysical
-Settings, so the `LF2016_FRG` and `LF2016_FRI` rasters contain BpS map-unit codes,
-not regime groups or years (the two bands are pixel-identical). The values live in
-LANDFIRE's CSV attribute tables (`LF2016_FRG.csv`: `FRG_NEW`; `LF16_FRI.csv`:
-`FRI_ALLFIR`, years), joined on `VALUE`. After a group's tiles, the job downloads
-the table for each such layer (`config.LANDFIRE_ATTRIBUTE_TABLES`) and uploads it
-unchanged to `bronze/landfire/attributes/{layer}.csv`, with a manifest line. Existing
-tables are skipped. Decoding happens in silver (`cleaning.build_regions.decode_fire_regime`),
-because bronze stays raw.
 
 **Integration:** for each layer, find the band in every tile file, merge all tiles
 with `rasterio.merge`, and write a COG to `bronze/integrated/landfire/{layer}.tif`.
@@ -530,8 +519,6 @@ Secrets rules you follow:
   snapshot date for a historical version.
 - **`open_landfire(layer, bbox)`** and **`open_landfire_series(acronym, bbox)`**
   return rioxarray DataArrays, clipped by a lon/lat bbox.
-- **`read_landfire_attributes(layer)`** returns LANDFIRE's attribute table for a
-  coded layer (`LF2016_FRG`, `LF2016_FRI`) as published.
 - **`query(sql)`** runs Athena SQL and returns a pandas DataFrame.
 - **`read_silver(name)`** and **`open_zarr(name)`** read silver.
 

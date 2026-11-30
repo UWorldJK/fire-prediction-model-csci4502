@@ -9,7 +9,6 @@ from lakehouse.read import (  # noqa: F401
     open_landfire_series,
     open_zarr,
     query,
-    read_landfire_attributes,
     read_mtbs,
     read_silver,
 )

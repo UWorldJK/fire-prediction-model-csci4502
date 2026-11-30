@@ -10,7 +10,6 @@ from lakehouse.read import (
     open_landfire,
     open_landfire_series,
     query,
-    read_landfire_attributes,
     read_mtbs,
 )
 
@@ -118,24 +117,3 @@ def test_read_mtbs_unknown_snapshot_raises_value_error(lake_bucket, synthetic_mt
     s3.upload_file(p, mtbs_key("2026-11-21", "mtbs_perimeters_west.parquet"))
     with pytest.raises(ValueError, match="2001-01-01.*2026-11-21"):
         read_mtbs("2001-01-01")
-
-
-def test_read_landfire_attributes_returns_raw_table(lake_bucket, tmp_path):
-    from lakehouse.config import landfire_attributes_key
-
-    p = tmp_path / "frg.csv"
-    p.write_text("VALUE,BPS_CODE,FRG_NEW\n-1111,-1111,-1111\n915,10430,I-B\n")
-    s3.upload_file(p, landfire_attributes_key("LF2016_FRG"))
-    t = read_landfire_attributes("LF2016_FRG")
-    assert t["VALUE"].tolist() == [-1111, 915]
-    assert t["FRG_NEW"].tolist() == ["-1111", "I-B"]  # codes stay strings, nothing decoded in bronze
-
-
-def test_read_landfire_attributes_unknown_layer():
-    with pytest.raises(ValueError, match="LF2016_FRG.*LF2016_FRI"):
-        read_landfire_attributes("LF2020_Elev")
-
-
-def test_read_landfire_attributes_not_ingested_yet(lake_bucket):
-    with pytest.raises(ValueError, match="LF2016_FRI attribute table.*not in the lake yet"):
-        read_landfire_attributes("LF2016_FRI")
