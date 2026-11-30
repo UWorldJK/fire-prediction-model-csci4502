@@ -4,40 +4,73 @@ import xarray as xr
 import geopandas as gpd
 import random
 import os
+import warnings
+
+warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 GRIDMET_VARS = ["pr", "tmmx", "rmin", "vs", "erc", "fm100"]
+WEST_BBOX = (-125.0, 31.0, -102.0, 49.5)
+
+NC_VAR_RENAME = {
+    "precipitation_amount":       "pr",
+    "air_temperature":            "tmmx",
+    "relative_humidity":          "rmin",
+    "wind_speed":                 "vs",
+    "energy_release_component-g": "erc",
+    "dead_fuel_moisture_100hr":   "fm100",
+}
+
+def load_gridmet(source="local", gridmet_path=None, years=None, bbox=None):
+    if source == "local":
+        if gridmet_path is None:
+            raise ValueError("gridmet_path required for local source")
+        ds = xr.open_dataset(gridmet_path)
+        rename = {k: v for k, v in NC_VAR_RENAME.items() if k in ds}
+        if rename:
+            ds = ds.rename(rename)
+        return ds
+    elif source == "lakehouse":
+        from lakehouse import open_gridmet
+        return open_gridmet(GRIDMET_VARS, years=years, bbox=bbox or WEST_BBOX)
+    else:
+        raise ValueError(f"Unknown source: {source}")
+
+def load_mtbs(source="local", mtbs_path=None):
+    if source == "local":
+        if mtbs_path is None:
+            raise ValueError("mtbs_path required for local source")
+        return gpd.read_file(mtbs_path).to_crs("EPSG:4326")
+    elif source == "lakehouse":
+        from lakehouse import read_mtbs
+        fires = read_mtbs()
+        return fires.to_crs("EPSG:4326")
+    else:
+        raise ValueError(f"Unknown source: {source}")
 
 def extract_window_features(ds, lat, lon, date, short_window=7, long_windows=[30, 90]):
-    """
-    Extract temporal features for a single (lat, lon, date) sample.
-    Returns a flat dict of features, or None if extraction fails.
-    """
     end = pd.Timestamp(date)
     features = {}
-
     try:
         point = ds.sel(lat=lat, lon=lon, method="nearest")
     except Exception:
         return None
-
-    # --- Short window (7-day) stats ---
     short_start = end - pd.Timedelta(days=short_window)
     try:
         window = point.sel(day=slice(str(short_start.date()), str(end.date())))
         for var in GRIDMET_VARS:
-            vals = window[var].values
-            features[f"{var}_mean7"]  = float(np.mean(vals))
-            features[f"{var}_std7"]   = float(np.std(vals))
-            features[f"{var}_min7"]   = float(np.min(vals))
-            features[f"{var}_max7"]   = float(np.max(vals))
+            vals = window[var].values.astype(float)
+            if len(vals) == 0 or np.all(np.isnan(vals)):
+                return None
+            features[f"{var}_mean7"]  = float(np.nanmean(vals))
+            features[f"{var}_std7"]   = float(np.nanstd(vals))
+            features[f"{var}_min7"]   = float(np.nanmin(vals))
+            features[f"{var}_max7"]   = float(np.nanmax(vals))
             if len(vals) > 1:
                 features[f"{var}_trend7"] = float(np.polyfit(range(len(vals)), vals, 1)[0])
             else:
                 features[f"{var}_trend7"] = 0.0
     except Exception:
         return None
-
-    # --- Long window rolling means (30, 90 day) for precip only ---
     for w in long_windows:
         long_start = end - pd.Timedelta(days=w)
         try:
@@ -45,52 +78,41 @@ def extract_window_features(ds, lat, lon, date, short_window=7, long_windows=[30
             features[f"pr_mean{w}"] = float(long_window["pr"].mean())
         except Exception:
             features[f"pr_mean{w}"] = np.nan
-
-    # --- Calendar features (cyclical encoding) ---
     day_of_year = end.day_of_year
     features["month"]   = end.month
     features["doy_sin"] = np.sin(2 * np.pi * day_of_year / 365)
     features["doy_cos"] = np.cos(2 * np.pi * day_of_year / 365)
-
-    # --- Interaction features ---
     features["temp_x_wind"]    = features["tmmx_mean7"] * features["vs_mean7"]
     features["dry_fire_index"] = features["erc_mean7"] / (features["fm100_mean7"] + 1e-6)
-
     return features
 
-
-def build_feature_matrix(gridmet_path, mtbs_path, n_negatives_per_positive=3):
-    """
-    Build a labeled feature matrix from GridMET and MTBS files.
-    Returns a DataFrame ready for model training.
-    """
-    print("Loading datasets...")
-    ds = xr.open_dataset(gridmet_path)
-    fires = gpd.read_file(mtbs_path).to_crs("EPSG:4326")
+def build_feature_matrix(source="local", gridmet_path=None, mtbs_path=None,
+                          years=None, bbox=None, n_negatives_per_positive=3):
+    print(f"Loading datasets from {source}...")
+    ds    = load_gridmet(source, gridmet_path, years, bbox)
+    fires = load_mtbs(source, mtbs_path)
+    if "Ig_Date" in fires.columns:
+        fires = fires.rename(columns={"Ig_Date": "ig_date"})
     fires = fires.dropna(subset=["ig_date"])
     fires["ig_date"] = pd.to_datetime(fires["ig_date"])
-
+    if source == "lakehouse" and "incid_type" in fires.columns:
+        fires = fires[fires["incid_type"] == "Wildfire"]
     all_dates = pd.to_datetime(ds.day.values)
     lat_min, lat_max = float(ds.lat.min()), float(ds.lat.max())
     lon_min, lon_max = float(ds.lon.min()), float(ds.lon.max())
     date_min, date_max = all_dates.min(), all_dates.max()
-
     records = []
-
-    # --- Positive samples (actual fires) ---
     print(f"Extracting features for {len(fires)} fire events...")
     for _, fire in fires.iterrows():
         lat  = fire.geometry.centroid.y
         lon  = fire.geometry.centroid.x
         date = fire["ig_date"]
         if date < date_min + pd.Timedelta(days=90):
-            continue  # not enough history for long-window features
+            continue
         feats = extract_window_features(ds, lat, lon, date)
         if feats:
             feats["label"] = 1
             records.append(feats)
-
-    # --- Negative samples (random non-fire locations/dates) ---
     n_negatives = len(records) * n_negatives_per_positive
     print(f"Sampling {n_negatives} negative examples...")
     attempts  = 0
@@ -107,16 +129,23 @@ def build_feature_matrix(gridmet_path, mtbs_path, n_negatives_per_positive=3):
             feats["label"] = 0
             records.append(feats)
             neg_count += 1
-
     df = pd.DataFrame(records).dropna()
     print(f"Feature matrix shape: {df.shape}")
     print(f"Label balance:\n{df['label'].value_counts()}")
     return df
 
+def save_to_silver(df, name="fire_features"):
+    from lakehouse import write_silver
+    if "ig_date" in df.columns:
+        df["year"] = pd.to_datetime(df["ig_date"]).dt.year
+    table = write_silver(df, name, partition_cols=["year"] if "year" in df.columns else None)
+    print(f"Saved to silver as {table}")
+    return table
 
 if __name__ == "__main__":
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     df = build_feature_matrix(
+        source="local",
         gridmet_path=os.path.join(BASE, "data/raw/gridmet_2020-01-01_2020-12-31.nc"),
         mtbs_path=os.path.join(BASE, "data/raw/mtbs_2020_2020.gpkg"),
     )
