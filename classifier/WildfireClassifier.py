@@ -7,7 +7,7 @@ import xarray as xr
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
-from feature_engineering import extract_window_features
+from feature_engineering import extract_window_features, load_gridmet
 
 
 class WildfireClassifier:
@@ -19,12 +19,14 @@ class WildfireClassifier:
         self.feature_cols = None
 
     def _extract_features(self, ds, lat, lon, date, window_days=7):
-        return extract_window_features(ds, lat, lon, date, window_days=window_days)
+        return extract_window_features(ds, lat, lon, date)
 
     def build_features(self):
         print("Loading data...")
-        ds = xr.open_dataset(self.gridmet_path)
+        ds = load_gridmet(source="local", gridmet_path=self.gridmet_path)
         fires = gpd.read_file(self.mtbs_path)
+        if "Ig_Date" in fires.columns:
+            fires = fires.rename(columns={"Ig_Date": "ig_date"})
         fires["ig_date"] = pd.to_datetime(fires["ig_date"])
         fires = fires.dropna(subset=["ig_date"])
 
@@ -32,30 +34,42 @@ class WildfireClassifier:
         lon_min, lon_max = float(ds.lon.min()), float(ds.lon.max())
 
         rows = []
-        
+
         all_dates = pd.to_datetime(ds.day.values)
         date_min = all_dates.min()
+        date_max = all_dates.max()
+
+        print(f"Date range in dataset: {date_min} to {date_max}")
 
         print(f"Extracting features for {len(fires)} fires...")
+        skipped = 0
         for _, fire in fires.iterrows():
-            if fire["ig_date"] < date_min + pd.Timedelta(days=90):
+            if fire["ig_date"] < date_min + pd.Timedelta(days=30):
+                skipped += 1
                 continue
             centroid = fire.geometry.centroid
             feats = self._extract_features(ds, centroid.y, centroid.x, fire["ig_date"])
             if feats:
                 feats["label"] = 1
                 rows.append(feats)
+        print(f"Skipped {skipped} fires (insufficient history), extracted {len(rows)} positive samples")
 
-        print(f"Sampling {len(fires) * self.n_neg} negative examples...")
-        dates = fires["ig_date"].tolist()
-        for _ in range(len(fires) * self.n_neg):
+        print(f"Sampling negative examples...")
+        neg_count = 0
+        attempts = 0
+        target = len([r for r in rows if r.get("label") == 1]) * self.n_neg
+        while neg_count < target and attempts < target * 10:
+            attempts += 1
             lat = random.uniform(lat_min, lat_max)
             lon = random.uniform(lon_min, lon_max)
-            date = random.choice(dates)
+            date = random.choice(all_dates)
+            if pd.Timestamp(date) < date_min + pd.Timedelta(days=30):
+                continue
             feats = self._extract_features(ds, lat, lon, date)
             if feats:
                 feats["label"] = 0
                 rows.append(feats)
+                neg_count += 1
 
         ds.close()
         df = pd.DataFrame(rows).dropna()
@@ -90,7 +104,6 @@ class WildfireClassifier:
 
 if __name__ == "__main__":
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
     clf = WildfireClassifier(
         gridmet_path=os.path.join(BASE, "data/raw/gridmet_2020-01-01_2020-12-31.nc"),
         mtbs_path=os.path.join(BASE, "data/raw/mtbs_2020_2020.gpkg"),
