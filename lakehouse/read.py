@@ -13,7 +13,7 @@ import boto3
 import botocore.exceptions
 import geopandas as gpd
 import pandas as pd
-import rioxarray  # noqa: F401  (registers the .rio accessor)
+import rioxarray  # noqa: F401
 import xarray as xr
 
 from lakehouse import config, s3
@@ -75,8 +75,6 @@ def _session() -> boto3.Session:
 def _s3_url(key: str) -> str:
     return f"s3://{config.bucket()}/{key}"
 
-
-# ---------------- gridMET ----------------
 
 def _check_gridmet_request(variables, years) -> None:
     unknown = [v for v in variables if v not in config.GRIDMET_VARS]
@@ -155,8 +153,6 @@ def open_gridmet(variables, years: Iterable[int] | None = None, bbox=None) -> xr
     return xr.merge(out, compat="override", join="outer")
 
 
-# ---------------- MTBS ----------------
-
 @_auth_errors
 def read_mtbs(snapshot: str | None = None) -> gpd.GeoDataFrame:
     """MTBS perimeters (source CRS EPSG:4269). Default: all years integrated and deduplicated."""
@@ -172,8 +168,6 @@ def _mtbs_snapshots() -> list[str]:
     return sorted({k.split("snapshot=")[1].split("/")[0] for k in s3.list_keys("bronze/mtbs/snapshot=")})
 
 
-# ---------------- LANDFIRE ----------------
-
 def _landfire_layers_in_lake() -> list[str]:
     return [k.rsplit("/", 1)[1].removesuffix(".tif") for k in s3.list_keys("bronze/integrated/landfire/")
             if k.endswith(".tif")]
@@ -182,7 +176,7 @@ def _landfire_layers_in_lake() -> list[str]:
 @_auth_errors
 def open_landfire(layer: str, bbox=None) -> xr.DataArray:
     """One LANDFIRE layer mosaicked over the western US (EPSG:5070). bbox in lon/lat."""
-    config.layer_location(layer)  # raises ValueError listing available layers
+    config.layer_location(layer)
     path = _fetch(config.integrated_landfire_key(layer), f"LANDFIRE layer {layer}", _landfire_layers_in_lake,
                   revalidate=True)
     da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
@@ -204,8 +198,6 @@ def open_landfire_series(acronym: str, bbox=None) -> xr.DataArray:
     series.name = acronym
     return series
 
-
-# ---------------- SQL and silver ----------------
 
 @_auth_errors
 def query(sql: str) -> pd.DataFrame:

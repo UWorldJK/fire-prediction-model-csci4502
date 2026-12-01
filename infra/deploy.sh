@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Bash written with help from AWS AI.
 # Deploy (or update) the fire-lakehouse stack and upload the ingest code bundle.
 # Usage: infra/deploy.sh <admin-profile> <budget-email> <landfire-email> [start-year] [end-year]
 set -euo pipefail

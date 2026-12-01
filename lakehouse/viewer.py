@@ -33,13 +33,11 @@ class ViewerData:
     manifests: list[ManifestRecord]
     gridmet_raw: set[tuple[str, int]]
     gridmet_integrated: dict[str, tuple[int, int]]
-    mtbs_counts: pd.DataFrame  # index: year, columns: incid_type
+    mtbs_counts: pd.DataFrame
     landfire_tiles: set[tuple[str, str]]
     landfire_integrated: set[str]
     silver_tables: list[str] = field(default_factory=list)
 
-
-# ---------------- collect ----------------
 
 def _gridmet_integrated(manifests: list[ManifestRecord]) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
@@ -51,7 +49,7 @@ def _gridmet_integrated(manifests: list[ManifestRecord]) -> dict[str, tuple[int,
 
 
 def _mtbs_counts() -> pd.DataFrame:
-    from lakehouse.read import read_mtbs  # local import keeps module import light
+    from lakehouse.read import read_mtbs
 
     if s3.object_exists(config.INTEGRATED_MTBS_KEY):
         fires = read_mtbs()
@@ -86,8 +84,6 @@ def collect_viewer_data() -> ViewerData:
         landfire_tiles=tiles, landfire_integrated=integrated_lf, silver_tables=silver,
     )
 
-
-# ---------------- render ----------------
 
 CSS = """
 :root{--bg:#fbfaf7;--panel:#fff;--ink:#1d1d1b;--muted:#6b6a64;--line:#e4e1d8;
@@ -265,8 +261,6 @@ def render_html(data: ViewerData) -> str:
 <h2>How to load</h2><pre><code>{escape(HOW_TO)}</code></pre>
 </main><script>{FILTER_JS}</script></body></html>"""
 
-
-# ---------------- publish / open ----------------
 
 def publish_viewer() -> str:
     html = render_html(collect_viewer_data())

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Bash written with help from AWS AI.
 # PERMANENTLY delete the lakehouse: all data, teammate IAM users, and the stack.
 # Usage: infra/teardown.sh <admin-profile>
 set -euo pipefail

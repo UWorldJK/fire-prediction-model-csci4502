@@ -14,8 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from lakehouse.errors import LakehouseAuthError
 
-# --- region of interest and data selection (Design Decisions D1-D6) ---
-WEST_BBOX: tuple[float, float, float, float] = (-125.0, 31.0, -102.0, 49.5)  # W, S, E, N (EPSG:4326)
+WEST_BBOX: tuple[float, float, float, float] = (-125.0, 31.0, -102.0, 49.5)
 DEFAULT_STUDY_YEARS = (2002, 2025)
 
 GRIDMET_VARS = [
@@ -32,7 +31,6 @@ LANDFIRE_GROUPS: dict[str, list[str]] = {
 LANDFIRE_RESOLUTION_M = 90
 LANDFIRE_TILE_DEG = 5.0
 
-# --- AWS resources (created by infra/lakehouse.yaml) ---
 REGION = "us-east-1"
 DATABASE = "fire_lakehouse"
 WORKGROUP = "fire-lakehouse"
@@ -109,7 +107,6 @@ def gridmet_years() -> range:
     return range(years.start - 1, years.stop)
 
 
-# --- S3 key layout ---
 def gridmet_key(var: str, year: int) -> str:
     return f"bronze/gridmet/variable={var}/year={year}/{var}_{year}_west.nc"
 

@@ -14,7 +14,6 @@ REPO = Path(__file__).resolve().parent.parent
 RAW = REPO / "data" / "raw" 
 FIGS = REPO / "figures"
 
-# Scott & Burgan 40 fuel model codes (FBFM40) grouped by fuel type
 FUEL_GROUPS = [
     (91, 99, "Non-burnable", "#bdbdbd"),
     (101, 109, "Grass", "#f2e26b"),
@@ -27,8 +26,6 @@ FUEL_GROUPS = [
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-
-# loading
 
 def load_mtbs():
     """Load the most recent local MTBS GeoPackage (legacy; new code reads the lake: docs/lakehouse.md)."""
@@ -71,7 +68,6 @@ def load_landfire():
                 if key is None or key in layers:
                     continue
                 arr = src.read(b, masked=True).astype("float64")
-                # LANDFIRE fills missing cells with -9999 / 32767 even when nodata isn't set
                 arr = np.ma.masked_where(
                     np.ma.getmaskarray(arr) | (arr <= -9999) | (arr == 32767), arr
                 )
@@ -85,8 +81,6 @@ def load_landfire():
         print(f"LANDFIRE layers: {', '.join(layers)}")
     return layers
 
-
-# helpers
 
 def save(fig, name):
     FIGS.mkdir(exist_ok=True)
@@ -125,12 +119,10 @@ def burned_mask(layer, gdf):
         out_shape=layer["data"].shape,
         transform=layer["transform"],
         fill=0,
-        all_touched=True,  # fires are often smaller than one ~4 km cell
+        all_touched=True,
         dtype="uint8",
     ).astype(bool)
 
-
-# MTBS plots
 
 def plot_fire_map(gdf):
     fig, ax = plt.subplots(figsize=(10, 8))
@@ -185,8 +177,6 @@ def plot_fire_sizes(gdf):
     ax.grid(alpha=0.3)
     save(fig, "03_fire_sizes")
 
-
-# LANDFIRE plots
 
 def plot_landfire(layers, gdf):
     panels = [k for k in ("elev", "slope", "fuel") if k in layers]
@@ -263,8 +253,6 @@ def plot_terrain_burned_vs_not(layers, gdf):
     fig.tight_layout()
     save(fig, "06_terrain_burned_vs_unburned")
 
-
-# main
 
 def main():
     gdf = load_mtbs()

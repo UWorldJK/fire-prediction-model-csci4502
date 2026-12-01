@@ -31,8 +31,6 @@ from shapely.geometry import box
 
 from lakehouse import config
 
-# Every state that touches config.WEST_BBOX. The last six only contribute slivers
-# east of the Rockies; most schemes fold them into a neighbour.
 STATE_NAMES = {
     "AZ": "arizona", "CA": "california", "CO": "colorado", "ID": "idaho", "MT": "montana",
     "NV": "nevada", "NM": "new_mexico", "OR": "oregon", "UT": "utah", "WA": "washington",
@@ -84,8 +82,6 @@ def region_codes(scheme: str | Mapping[str, str]) -> dict[str, int]:
     return {name: i + 1 for i, name in enumerate(region_names(scheme))}
 
 
-# ---------------- boundaries ----------------
-
 _STATES_CACHE: dict[str, gpd.GeoDataFrame] = {}
 
 
@@ -106,9 +102,9 @@ def read_states(states: list[str] | None = None, resolution: str = "50m") -> gpd
 
 
 def _state_codes(gdf: gpd.GeoDataFrame) -> pd.Series:
-    if "STUSPS" in gdf.columns:  # Census
+    if "STUSPS" in gdf.columns:
         return gdf["STUSPS"]
-    if "iso_3166_2" in gdf.columns:  # Natural Earth: "US-CA"
+    if "iso_3166_2" in gdf.columns:
         code = gdf["iso_3166_2"].astype("string")
         return code.str[3:].where(code.str.startswith("US-"))
     return gdf["state"]
@@ -144,8 +140,6 @@ def region_bbox(region: str, scheme: str | Mapping[str, str] = "state",
         raise ValueError(f"Unknown region {region!r} for this scheme. Available: {', '.join(polys['region'])}")
     return tuple(float(v) for v in hit.total_bounds)
 
-
-# ---------------- assigning things to regions ----------------
 
 def state_from_event_id(event_id: pd.Series) -> pd.Series:
     """MTBS event_id starts with the state abbreviation (e.g. CA3456712345620200815)."""

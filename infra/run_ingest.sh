@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Bash written with help from AWS AI.
 # Start a serverless ingest run in CodeBuild and follow its logs.
 # Usage: infra/run_ingest.sh <profile> <target> [--medium]
 #   target: gridmet | mtbs | landfire | integrate | catalog | viewer | all

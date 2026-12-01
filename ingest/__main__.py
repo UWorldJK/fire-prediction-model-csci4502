@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     for name in steps:
         try:
             out = _step(name, args)
-        except Exception as err:  # one broken step must not hide the others' results
+        except Exception as err:
             logging.getLogger("ingest").exception("%s failed", name)
             total.failed.append((name, f"{type(err).__name__}: {err}"))
             continue

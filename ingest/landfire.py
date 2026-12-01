@@ -19,7 +19,7 @@ import requests
 
 from ingest import IngestResult
 from lakehouse import config, s3
-from lakehouse.config import make_tiles  # noqa: F401  (re-exported; tiling lives in config)
+from lakehouse.config import make_tiles  # noqa: F401
 from lakehouse.manifest import ManifestRecord, git_sha, new_run_id, utc_now, write_manifest
 from lakehouse.s3 import stream_download
 
@@ -29,9 +29,6 @@ LFPS_URL = "https://lfps.usgs.gov/api/job"
 
 def job_payload(layers, tile_bbox, resolution_m: int, email: str) -> dict:
     west, south, east, north = tile_bbox
-    # Output_Projection is required: without it LFPS returns a custom Albers centered
-    # on each request, so every tile would have a different CRS. 5070 is LANDFIRE's
-    # CONUS Albers (NAD83), the projection its national products are published in.
     return {
         "Layer_List": ";".join(layers),
         "Area_of_Interest": f"{west} {south} {east} {north}",

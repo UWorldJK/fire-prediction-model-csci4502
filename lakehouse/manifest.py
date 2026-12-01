@@ -33,7 +33,6 @@ def new_run_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-# deploy.sh writes the commit into the CodeBuild bundle, which has no .git.
 _BUNDLE_SHA_FILE = Path(__file__).resolve().parent.parent / "GIT_SHA"
 
 

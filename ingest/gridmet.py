@@ -27,7 +27,6 @@ def gridmet_url(var: str, year: int) -> str:
 
 def clip_to_bbox(ds: xr.Dataset, bbox) -> xr.Dataset:
     west, south, east, north = bbox
-    # gridMET latitude runs north -> south
     return ds.sel(lon=slice(west, east), lat=slice(north, south))
 
 
@@ -67,7 +66,7 @@ def ingest_gridmet(variables=None, years=None, force: bool = False) -> IngestRes
                     )
                 write_manifest(result.records, "gridmet", run_id)
                 log.info("gridmet %s %s uploaded", var, year)
-            except Exception as err:  # keep going; report at the end
+            except Exception as err:
                 log.warning("gridmet %s %s failed: %s", var, year, err)
                 result.failed.append((url, f"{type(err).__name__}: {err}"))
     write_manifest(result.records, "gridmet", run_id)

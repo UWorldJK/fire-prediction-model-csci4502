@@ -8,3 +8,5 @@ __pycache__/
 # Superpowers plans and ledgers (local only)
 docs/superpowers/
 .superpowers/
+
+docs/
