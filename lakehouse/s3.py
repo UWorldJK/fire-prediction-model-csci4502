@@ -1,4 +1,3 @@
-"""Small S3 helpers: existence checks, listing, cached downloads, streaming source downloads."""
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +27,9 @@ def list_keys(prefix: str) -> list[str]:
     return sorted(keys)
 
 
-def upload_file(path: Path, key: str, content_type: str | None = None, metadata: dict | None = None) -> None:
+def upload_file(
+    path: Path, key: str, content_type: str | None = None, metadata: dict | None = None
+) -> None:
     extra = {}
     if content_type:
         extra["ContentType"] = content_type
@@ -46,11 +47,6 @@ def _download_raw(key: str, dest: Path) -> None:
 
 
 def download_file(key: str, refresh: bool = False, revalidate: bool = False) -> Path:
-    """Download an object to the local cache (once) and return its path.
-
-    refresh: always re-download. revalidate: re-download only if the object's ETag
-    changed since the cached copy (for objects that get rebuilt, e.g. integrated files).
-    """
     dest = config.cache_dir() / config.bucket() / key
     etag_file = dest.with_name(dest.name + ".etag")
     etag = None
@@ -74,7 +70,6 @@ def sha256_file(path: Path) -> str:
 
 
 def stream_download(url: str, dest: Path, timeout: int = 120) -> Path:
-    """Stream url to dest via dest.part; nothing is left behind if it fails."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
