@@ -1,3 +1,5 @@
+# lineage manifest: records every bronze object written as jsonl on s3.
+# enables the team to trace where every raw file n the lake house came from
 from __future__ import annotations
 
 import json

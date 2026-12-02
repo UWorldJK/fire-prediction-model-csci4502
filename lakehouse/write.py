@@ -1,3 +1,4 @@
+# writers for the cleaning stage: save silver parquet tables (registered in glue) and zarr datasets
 from __future__ import annotations
 
 import re

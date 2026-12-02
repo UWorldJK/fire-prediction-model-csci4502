@@ -1,3 +1,4 @@
+# small s3 helpers: check, list, upload, cached download, and streaming download of objects
 from __future__ import annotations
 
 import hashlib

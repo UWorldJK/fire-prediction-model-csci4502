@@ -1,3 +1,4 @@
+# readers for the lake: open gridmet, mtbs, landfire, zarr and silver tables, and run athena queries
 from __future__ import annotations
 
 import functools

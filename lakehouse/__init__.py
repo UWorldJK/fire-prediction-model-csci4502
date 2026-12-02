@@ -1,3 +1,4 @@
+# package entry point: re-exports the main read and write helpers for the fire lakehouse
 """Western US fire lakehouse: read bronze data and write silver data on S3.
 
 # example of using this package

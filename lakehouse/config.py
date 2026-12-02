@@ -1,3 +1,4 @@
+# settings for the lakehouse: aws region, bucket, cache dir, study years, and s3 key layouts for each dataset
 from __future__ import annotations
 
 import math

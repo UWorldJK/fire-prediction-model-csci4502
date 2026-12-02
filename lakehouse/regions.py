@@ -1,3 +1,4 @@
+# groups western us states into regions  and assigns fires and grid cells to them
 from __future__ import annotations
 
 from collections.abc import Mapping

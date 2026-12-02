@@ -1,3 +1,4 @@
+# builds and publishes an html page summarizing what data is in the lake
 from __future__ import annotations
 
 import json
