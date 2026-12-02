@@ -1,8 +1,4 @@
-"""Teammate readers: pull bronze (raw or integrated) and silver data into Python.
-
-    export AWS_PROFILE=fire-lakehouse
-    from lakehouse import open_gridmet, read_mtbs, open_landfire, query
-"""
+# readers for the lake: open gridmet, mtbs, landfire, zarr and silver tables, and run athena queries
 from __future__ import annotations
 
 import functools
@@ -13,15 +9,21 @@ import boto3
 import botocore.exceptions
 import geopandas as gpd
 import pandas as pd
-import rioxarray  # noqa: F401  (registers the .rio accessor)
+import rioxarray  # noqa: F401
 import xarray as xr
 
 from lakehouse import config, s3
 from lakehouse.errors import LakehouseAuthError
 
 _AUTH_CODES = {
-    "AccessDenied", "AccessDeniedException", "ExpiredToken", "ExpiredTokenException",
-    "InvalidAccessKeyId", "InvalidClientTokenId", "SignatureDoesNotMatch", "UnrecognizedClientException",
+    "AccessDenied",
+    "AccessDeniedException",
+    "ExpiredToken",
+    "ExpiredTokenException",
+    "InvalidAccessKeyId",
+    "InvalidClientTokenId",
+    "SignatureDoesNotMatch",
+    "UnrecognizedClientException",
 }
 _AUTH_HELP = (
     "AWS credentials are missing, expired, or for the wrong account: set AWS_PROFILE=fire-lakehouse "
@@ -55,7 +57,6 @@ def _is_missing(err: botocore.exceptions.ClientError) -> bool:
 
 
 def _fetch(key: str, what: str, available, revalidate: bool = False):
-    """download_file, but a missing object is a ValueError naming what *is* in the lake."""
     try:
         return s3.download_file(key, revalidate=revalidate)
     except botocore.exceptions.ClientError as err:
@@ -76,12 +77,12 @@ def _s3_url(key: str) -> str:
     return f"s3://{config.bucket()}/{key}"
 
 
-# ---------------- gridMET ----------------
-
 def _check_gridmet_request(variables, years) -> None:
     unknown = [v for v in variables if v not in config.GRIDMET_VARS]
     if unknown:
-        raise ValueError(f"Unknown gridMET variable(s) {unknown}. Available: {', '.join(config.GRIDMET_VARS)}")
+        raise ValueError(
+            f"Unknown gridMET variable(s) {unknown}. Available: {', '.join(config.GRIDMET_VARS)}"
+        )
     lake = config.gridmet_years()
     outside = [y for y in years if y not in lake]
     if outside:
@@ -136,7 +137,9 @@ def _open_gridmet_raw(var: str, years: list[int]) -> xr.Dataset:
 
 
 @_auth_errors
-def open_gridmet(variables, years: Iterable[int] | None = None, bbox=None) -> xr.Dataset:
+def open_gridmet(
+    variables, years: Iterable[int] | None = None, bbox=None
+) -> xr.Dataset:
     """Daily gridMET for the given short codes (e.g. ["tmmx", "erc"]) in physical units.
 
     Uses the integrated all-years Zarr (lazy; only touched chunks download) when it
@@ -155,36 +158,52 @@ def open_gridmet(variables, years: Iterable[int] | None = None, bbox=None) -> xr
     return xr.merge(out, compat="override", join="outer")
 
 
-# ---------------- MTBS ----------------
-
 @_auth_errors
 def read_mtbs(snapshot: str | None = None) -> gpd.GeoDataFrame:
     """MTBS perimeters (source CRS EPSG:4269). Default: all years integrated and deduplicated."""
     if snapshot is None:
-        path = _fetch(config.INTEGRATED_MTBS_KEY, "Integrated MTBS", _mtbs_snapshots, revalidate=True)
+        path = _fetch(
+            config.INTEGRATED_MTBS_KEY,
+            "Integrated MTBS",
+            _mtbs_snapshots,
+            revalidate=True,
+        )
     else:
-        path = _fetch(config.mtbs_key(snapshot, "mtbs_perimeters_west.parquet"),
-                      f"MTBS snapshot {snapshot}", _mtbs_snapshots)
+        path = _fetch(
+            config.mtbs_key(snapshot, "mtbs_perimeters_west.parquet"),
+            f"MTBS snapshot {snapshot}",
+            _mtbs_snapshots,
+        )
     return gpd.read_parquet(path)
 
 
 def _mtbs_snapshots() -> list[str]:
-    return sorted({k.split("snapshot=")[1].split("/")[0] for k in s3.list_keys("bronze/mtbs/snapshot=")})
+    return sorted(
+        {
+            k.split("snapshot=")[1].split("/")[0]
+            for k in s3.list_keys("bronze/mtbs/snapshot=")
+        }
+    )
 
-
-# ---------------- LANDFIRE ----------------
 
 def _landfire_layers_in_lake() -> list[str]:
-    return [k.rsplit("/", 1)[1].removesuffix(".tif") for k in s3.list_keys("bronze/integrated/landfire/")
-            if k.endswith(".tif")]
+    return [
+        k.rsplit("/", 1)[1].removesuffix(".tif")
+        for k in s3.list_keys("bronze/integrated/landfire/")
+        if k.endswith(".tif")
+    ]
 
 
 @_auth_errors
 def open_landfire(layer: str, bbox=None) -> xr.DataArray:
     """One LANDFIRE layer mosaicked over the western US (EPSG:5070). bbox in lon/lat."""
-    config.layer_location(layer)  # raises ValueError listing available layers
-    path = _fetch(config.integrated_landfire_key(layer), f"LANDFIRE layer {layer}", _landfire_layers_in_lake,
-                  revalidate=True)
+    config.layer_location(layer)
+    path = _fetch(
+        config.integrated_landfire_key(layer),
+        f"LANDFIRE layer {layer}",
+        _landfire_layers_in_lake,
+        revalidate=True,
+    )
     da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
     da.name = layer
     if bbox is not None:
@@ -198,20 +217,29 @@ def open_landfire_series(acronym: str, bbox=None) -> xr.DataArray:
     layers = [f"LF{v}_{acronym}" for v in LANDFIRE_SERIES_VERSIONS]
     arrays = [open_landfire(name, bbox=bbox) for name in layers]
     base = arrays[0]
-    aligned = [base] + [a if a.rio.transform() == base.rio.transform() and a.shape == base.shape
-                        else a.rio.reproject_match(base) for a in arrays[1:]]
-    series = xr.concat(aligned, dim=pd.Index(list(LANDFIRE_SERIES_VERSIONS), name="version"))
+    aligned = [base] + [
+        (
+            a
+            if a.rio.transform() == base.rio.transform() and a.shape == base.shape
+            else a.rio.reproject_match(base)
+        )
+        for a in arrays[1:]
+    ]
+    series = xr.concat(
+        aligned, dim=pd.Index(list(LANDFIRE_SERIES_VERSIONS), name="version")
+    )
     series.name = acronym
     return series
 
-
-# ---------------- SQL and silver ----------------
 
 @_auth_errors
 def query(sql: str) -> pd.DataFrame:
     """Run Athena SQL against the fire_lakehouse database (10 GB scan cap per query)."""
     return wr.athena.read_sql_query(
-        sql, database=config.DATABASE, workgroup=config.WORKGROUP, ctas_approach=False,
+        sql,
+        database=config.DATABASE,
+        workgroup=config.WORKGROUP,
+        ctas_approach=False,
         boto3_session=_session(),
     )
 
@@ -220,11 +248,16 @@ def query(sql: str) -> pd.DataFrame:
 def read_silver(name: str, columns: list[str] | None = None) -> pd.DataFrame:
     """A silver Parquet table written with write_silver()."""
     return wr.s3.read_parquet(
-        path=_s3_url(f"silver/{name}/"), dataset=True, columns=columns, boto3_session=_session()
+        path=_s3_url(f"silver/{name}/"),
+        dataset=True,
+        columns=columns,
+        boto3_session=_session(),
     )
 
 
 @_auth_errors
 def open_zarr(name: str) -> xr.Dataset:
     """A gridded silver dataset written with write_zarr()."""
-    return xr.open_zarr(_s3_url(f"silver/{name}.zarr"), storage_options=config.s3fs_options())
+    return xr.open_zarr(
+        _s3_url(f"silver/{name}.zarr"), storage_options=config.s3fs_options()
+    )

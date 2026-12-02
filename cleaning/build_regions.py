@@ -56,14 +56,13 @@ DEFAULT_LANDFIRE_STATIC = (
     "LF2016_FRI",
 )
 DEFAULT_LANDFIRE_FUELS = ("FBFM40", "CC")
-CATEGORICAL_LANDFIRE = {"bps", "fbfm40", "evt"}  # integer codes, not quantities
+CATEGORICAL_LANDFIRE = {"bps", "fbfm40", "evt"}
 REGIME_COLUMNS = {"LF2016_FRG": "FRG_NEW", "LF2016_FRI": "FRI_ALLFIR"}
-NONBURNABLE_CODES = {"11", "12", "31"}  # open water, perennial ice/snow, barren
+NONBURNABLE_CODES = {"11", "12", "31"}
 KELVIN_VARS = {"tmmx", "tmmn"}
 SUM_VARS = {"pr"}
 
 
-# MTBS fire cleaning method
 def clean_mtbs(fires, states=None, incident_types=("Wildfire",)):
     """Cleaned MTBS perimeters in native coordinate system with state, region_{scheme}, centroid and date columns.
 
@@ -100,7 +99,7 @@ def clean_mtbs(fires, states=None, incident_types=("Wildfire",)):
 
     centroid = df.geometry.to_crs("EPSG:5070").centroid.to_crs(
         "EPSG:4326"
-    )  # EPSG:4326 is the native system for MTBS
+    )
     df["lon"], df["lat"] = centroid.x.values, centroid.y.values
     df["year"] = df["ig_date"].dt.year.astype("int32")
     df["month"] = df["ig_date"].dt.month.astype("int8")
@@ -167,14 +166,14 @@ def extract_gridmet_features(ds, samples, window_days=7):
     lon_ix = ds.indexes["lon"].get_indexer(samples["lon"].values, method="nearest")
     dates = pd.to_datetime(samples["date"]).values.astype("datetime64[D]")
     lags = np.arange(1, window_days + 1)
-    wanted = dates[:, None] - lags[None, :].astype("timedelta64[D]")  # (n, window)
+    wanted = dates[:, None] - lags[None, :].astype("timedelta64[D]")
     day_values = ds.indexes["day"].values.astype("datetime64[D]")
     years = pd.to_datetime(samples["date"]).dt.year.values
 
     cols: dict[str, np.ndarray] = {}
     for (
         var
-    ) in ds.data_vars:  # every column exists even if no year is already in the lake
+    ) in ds.data_vars:
         names = ([f"{var}_sum{window_days}d"] if var in SUM_VARS else []) + [
             f"{var}_mean{window_days}d"
         ]
@@ -249,7 +248,7 @@ def decode_fire_regime(codes, table, column):
     if column == "FRG_NEW":
         label = mapped.astype("string")
         label = label.mask(label.isin(NONBURNABLE_CODES), "nonburnable")
-        return label.mask(label.str.startswith("-", na=False))  # -9999 / -1111 fill
+        return label.mask(label.str.startswith("-", na=False))
     years = pd.to_numeric(mapped, errors="coerce").astype("float64")
     return years.where(years > 0)
 
@@ -297,9 +296,6 @@ def extract_landfire_features(
     return out
 
 
-# ---------------- per-region training table ----------------
-
-
 def build_region_training(
     region: str,
     fires: gpd.GeoDataFrame,
@@ -335,7 +331,7 @@ def build_region_training(
     wx_years = sorted(set(yrs) | {y - 1 for y in yrs})
     try:
         wx = open_gridmet(list(gridmet_vars), years=wx_years, bbox=bbox)
-    except ValueError:  # year before the first study year is not in the lake
+    except ValueError:
         wx = open_gridmet(list(gridmet_vars), years=yrs, bbox=bbox)
     mask = regions.region_mask(wx, scheme, states)
     code = regions.region_codes(scheme)[region]
@@ -397,7 +393,6 @@ def _parse_years(text: str | None):
     return [int(x) for x in text.split(",")]
 
 
-# CLI that allows us to run the python -m commands
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="python -m cleaning.build_regions", description=__doc__.splitlines()[0]
@@ -447,7 +442,7 @@ def main(argv=None) -> int:
             path.mkdir(parents=True, exist_ok=True)
             if mode == "overwrite":
                 shutil.rmtree(path)
-            else:  # replace only the partitions being written, like silver
+            else:
                 for values in (
                     df[partition_cols].drop_duplicates().itertuples(index=False)
                 ):
@@ -455,7 +450,6 @@ def main(argv=None) -> int:
                         *(f"{c}={v}" for c, v in zip(partition_cols, values))
                     )
                     shutil.rmtree(part, ignore_errors=True)
-            # one file per partition folder (works for GeoDataFrames too, which keep geometry)
             for values, group in df.groupby(partition_cols, dropna=False):
                 values = values if isinstance(values, tuple) else (values,)
                 part = path.joinpath(
@@ -499,7 +493,7 @@ def main(argv=None) -> int:
         if not args.out_dir:
             df["event_id"] = df["event_id"].astype("string")
         save(df, f"training_{args.scheme}", ["region"], mode=mode)
-        mode = "overwrite_partitions"  # --overwrite clears the table once, then adds each region
+        mode = "overwrite_partitions"
     return 0
 
 

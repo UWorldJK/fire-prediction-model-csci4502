@@ -31,7 +31,6 @@ MTBS_URL = (
 )
 PARQUET_NAME = "mtbs_perimeters_west.parquet"
 METADATA_NAME = "mtbs_perims_DD_metadata.xml"
-# Leading underscore: Athena/Hive skip it when reading the Parquet table in this folder.
 METADATA_KEY_NAME = "_" + METADATA_NAME
 
 
@@ -80,8 +79,6 @@ def ingest_mtbs(snapshot: str | None = None, force: bool = False) -> IngestResul
             with zipfile.ZipFile(zpath) as z:
                 z.extractall(tmp / "src")
             shp = next((tmp / "src").rglob("*.shp"))
-            # bbox prefilter at read time keeps memory low (the US-wide file does not fit in 3 GB);
-            # filter_mtbs still does the exact intersection and year test.
             west = filter_mtbs(gpd.read_file(shp, bbox=config.WEST_BBOX), years)
             out = tmp / PARQUET_NAME
             west.to_parquet(out)

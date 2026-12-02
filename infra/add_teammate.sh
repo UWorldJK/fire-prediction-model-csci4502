@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Bash written with help from AWS AI.
 # Create an IAM user for a teammate that can only assume FireLakehouseRole.
 # Usage: infra/add_teammate.sh <admin-profile> <username>
 set -euo pipefail

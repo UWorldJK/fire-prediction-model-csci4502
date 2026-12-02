@@ -56,8 +56,6 @@ def _record(source, key, input_prefix, params, sha256="", nbytes=None) -> Manife
     )
 
 
-# ---------------- gridMET ----------------
-
 def _raw_gridmet_years(var: str) -> list[int]:
     years = []
     for key in s3.list_keys(f"bronze/gridmet/variable={var}/"):
@@ -69,11 +67,6 @@ def _raw_gridmet_years(var: str) -> list[int]:
 
 def _store_exists(var: str) -> bool:
     return bool(s3.list_keys(config.integrated_gridmet_key(var) + "/"))
-
-
-# Written after each year lands. A store whose contents disagree with it was cut off
-# mid-write (CodeBuild timeout, OOM, S3 error) and is rebuilt.
-# Lives next to the store (not inside it, where Zarr would warn about a foreign key).
 
 
 def _marker_key(var: str) -> str:
@@ -105,12 +98,11 @@ def _integrated_years(var: str) -> list[int] | None:
     if done is None:
         return None
     try:
-        # consolidated=False reads each array's own metadata, which a half-finished append resizes.
         with xr.open_zarr(_s3_url(config.integrated_gridmet_key(var)), storage_options=config.s3fs_options(),
                           consolidated=False) as z:
             days = pd.to_datetime(z["day"].values)
             sizes_ok = all(z[v].sizes.get("day", len(days)) == len(days) for v in z.data_vars)
-    except Exception as err:  # unreadable metadata: rebuild rather than fail forever
+    except Exception as err:
         log.warning("integrated gridmet %s unreadable (%s); will rebuild", var, err)
         return None
     if not (sizes_ok and days.is_unique and days.is_monotonic_increasing):
@@ -122,8 +114,6 @@ def _integrated_years(var: str) -> list[int] | None:
 
 def _year_dataset(var: str, year: int) -> xr.Dataset:
     path = s3.download_file(config.gridmet_key(var, year))
-    # Decode on read and re-encode on write with the source's own packing
-    # (dtype/scale_factor/_FillValue), so the stored integers are identical to gridMET's.
     ds = xr.open_dataset(path).load()
     ds = ds.drop_vars([v for v in ("crs",) if v in ds.variables])
     (name,) = list(ds.data_vars)
@@ -203,8 +193,6 @@ def integrate_gridmet(variables=None, years=None, force: bool = False) -> Ingest
     return result
 
 
-# ---------------- MTBS ----------------
-
 def integrate_mtbs() -> IngestResult:
     result = IngestResult()
     keys = [k for k in s3.list_keys("bronze/mtbs/") if k.endswith(".parquet")]
@@ -235,8 +223,6 @@ def integrate_mtbs() -> IngestResult:
     write_manifest(result.records, "integrated_mtbs", new_run_id())
     return result
 
-
-# ---------------- LANDFIRE ----------------
 
 def _band_for(src, layer: str, fallback: int) -> int:
     for i, desc in enumerate(src.descriptions, start=1):

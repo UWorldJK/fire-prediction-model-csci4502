@@ -2,7 +2,7 @@
 
 Group project for CSCI4502
 
-## Getting the data
+## Getting the data from the AWS lakehouse
 
 All data lives in an AWS lakehouse (S3 + Glue + Athena), western US only, 2002-2025:
 gridMET, MTBS and LANDFIRE. Nothing is downloaded by hand anymore.
