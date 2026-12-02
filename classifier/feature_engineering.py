@@ -145,11 +145,11 @@ def save_to_silver(df, name="fire_features"):
 if __name__ == "__main__":
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     df = build_feature_matrix(
-        source="local",
-        gridmet_path=os.path.join(BASE, "data/raw/gridmet_2020-01-01_2020-12-31.nc"),
-        mtbs_path=os.path.join(BASE, "data/raw/mtbs_2020_2020.gpkg"),
+        source="lakehouse",
+        years=list(range(2015, 2025)),
+        bbox=(-125.0, 31.0, -102.0, 49.5),
     )
-    out_path = os.path.join(BASE, "data/processed/features_2020.csv")
+    out_path = os.path.join(BASE, "data/processed/features_2015_2024.csv")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     df.to_csv(out_path, index=False)
     print(f"Saved to {out_path}")
