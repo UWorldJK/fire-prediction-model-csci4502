@@ -56,8 +56,8 @@ def extract_window_features(ds, lat, lon, date, short_window=7, long_windows=[30
         return None
     short_start = end - pd.Timedelta(days=short_window)
     try:
-        window = point.sel(day=slice(str(short_start.date()), str(end.date())))
-        for var in GRIDMET_VARS:
+        window = point.sel(day=slice(str(short_start.date()), str(end.date()))) #snap your location to a gridmet gridcell and extract the previous 7
+        for var in GRIDMET_VARS:           #data for the short window and calculate the mean, std, min, max, and trend of the data. then do the same for the long window.
             vals = window[var].values.astype(float)
             if len(vals) == 0 or np.all(np.isnan(vals)):
                 return None
@@ -71,7 +71,7 @@ def extract_window_features(ds, lat, lon, date, short_window=7, long_windows=[30
                 features[f"{var}_trend7"] = 0.0
     except Exception:
         return None
-    for w in long_windows:
+    for w in long_windows: #for variables that require longer time intervals for meaningful analysis, we use 30-90 day windows
         long_start = end - pd.Timedelta(days=w)
         try:
             long_window = point.sel(day=slice(str(long_start.date()), str(end.date())))
@@ -80,14 +80,14 @@ def extract_window_features(ds, lat, lon, date, short_window=7, long_windows=[30
             features[f"pr_mean{w}"] = np.nan
     day_of_year = end.day_of_year
     features["month"]   = end.month
-    features["doy_sin"] = np.sin(2 * np.pi * day_of_year / 365)
-    features["doy_cos"] = np.cos(2 * np.pi * day_of_year / 365)
+    features["doy_sin"] = np.sin(2 * np.pi * day_of_year / 365) #days of the year using sin and cos to capture the seasonal pattern of the data 
+    features["doy_cos"] = np.cos(2 * np.pi * day_of_year / 365) #& account for the circular nature of the year
     features["temp_x_wind"]    = features["tmmx_mean7"] * features["vs_mean7"]
     features["dry_fire_index"] = features["erc_mean7"] / (features["fm100_mean7"] + 1e-6)
     return features
 
 def build_feature_matrix(source="local", gridmet_path=None, mtbs_path=None,
-                          years=None, bbox=None, n_negatives_per_positive=3):
+                          years=None, bbox=None, n_negatives_per_positive=3): #each fire is a positive sample, label = 1
     print(f"Loading datasets from {source}...")
     ds    = load_gridmet(source, gridmet_path, years, bbox)
     fires = load_mtbs(source, mtbs_path)
@@ -102,7 +102,7 @@ def build_feature_matrix(source="local", gridmet_path=None, mtbs_path=None,
     lon_min, lon_max = float(ds.lon.min()), float(ds.lon.max())
     date_min, date_max = all_dates.min(), all_dates.max()
     records = []
-    print(f"Extracting features for {len(fires)} fire events...")
+    print(f"Extracting features for {len(fires)} fire events...") #gridmet only has locations of where fires occured
     for _, fire in fires.iterrows():
         lat  = fire.geometry.centroid.y
         lon  = fire.geometry.centroid.x
@@ -114,7 +114,7 @@ def build_feature_matrix(source="local", gridmet_path=None, mtbs_path=None,
             feats["label"] = 1
             records.append(feats)
     n_negatives = len(records) * n_negatives_per_positive
-    print(f"Sampling {n_negatives} negative examples...")
+    print(f"Sampling {n_negatives} negative examples...") #randomly sample 3 locations that are not fires for every 1 fire location
     attempts  = 0
     neg_count = 0
     while neg_count < n_negatives and attempts < n_negatives * 10:
@@ -134,7 +134,7 @@ def build_feature_matrix(source="local", gridmet_path=None, mtbs_path=None,
     print(f"Label balance:\n{df['label'].value_counts()}")
     return df
 
-def save_to_silver(df, name="fire_features"):
+def save_to_silver(df, name="fire_features"): #write feature matrix to silver
     from lakehouse import write_silver
     if "ig_date" in df.columns:
         df["year"] = pd.to_datetime(df["ig_date"]).dt.year
@@ -142,7 +142,7 @@ def save_to_silver(df, name="fire_features"):
     print(f"Saved to silver as {table}")
     return table
 
-if __name__ == "__main__":
+if __name__ == "__main__": #pull from lakehouse, build feature matrix, save to silver
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     df = build_feature_matrix(
         source="lakehouse",
