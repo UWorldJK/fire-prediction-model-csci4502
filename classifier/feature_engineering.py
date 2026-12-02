@@ -146,7 +146,7 @@ if __name__ == "__main__":
     BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     df = build_feature_matrix(
         source="lakehouse",
-        years=list(range(2015, 2025)),
+        years=list(range(2020, 2025)),
         bbox=(-125.0, 31.0, -102.0, 49.5),
     )
     out_path = os.path.join(BASE, "data/processed/features_2015_2024.csv")
